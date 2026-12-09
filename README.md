@@ -49,3 +49,19 @@ terraform plan
 The state should list all three EC2 resources. A clean follow-up plan should
 report no changes. Terraform state, saved plans, and private keys stay out
 of Git.
+
+## Docker Hub credentials in AWS Secrets Manager
+
+Terraform creates `devsecops/dockerhub` in `ap-south-1`. The secret
+contains the Docker Hub username and access token.
+
+The token is supplied at runtime through an ephemeral Terraform variable
+and written using `secret_string_wo`, keeping it out of Terraform plan
+and state files. The repository contains the configuration only.
+
+The Build EC2 uses the `devsecops-build-role` IAM role to retrieve this
+one secret. I verified access from Build by retrieving only the version ID
+in the CLI output. Jenkins will use this access in the image publish stage.
+
+The role and its EC2 attachment were configured in AWS. Bringing them
+under Terraform management is the next infrastructure change.
