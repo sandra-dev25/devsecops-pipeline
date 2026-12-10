@@ -63,5 +63,15 @@ The Build EC2 uses the `devsecops-build-role` IAM role to retrieve this
 one secret. I verified access from Build by retrieving only the version ID
 in the CLI output. Jenkins will use this access in the image publish stage.
 
-The role and its EC2 attachment were configured in AWS. Bringing them
-under Terraform management is the next infrastructure change.
+### Build server IAM import
+
+The Build EC2's IAM role, inline policy, and instance profile were
+created in AWS and then imported into Terraform. The inline policy
+grants `secretsmanager:GetSecretValue` for the Docker Hub secret only.
+The Build EC2 configuration references the imported instance profile.
+
+During the import, I fixed a missing `iam:GetInstanceProfile` permission,
+corrected a quoted Terraform reference, and matched the role description
+already in AWS. I reviewed and applied a plan showing
+`3 to import, 0 to add, 0 to change, 0 to destroy`, then verified all
+three IAM resources in Terraform state.

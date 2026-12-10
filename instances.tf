@@ -165,7 +165,7 @@ resource "aws_instance" "build" {
   get_password_data                    = false
   hibernation                          = false
   host_id                              = ""
-  iam_instance_profile                 = ""
+  iam_instance_profile                 = aws_iam_instance_profile.build.name
   instance_initiated_shutdown_behavior = "stop"
   instance_type                        = "t2.medium"
   ipv6_addresses                       = []
