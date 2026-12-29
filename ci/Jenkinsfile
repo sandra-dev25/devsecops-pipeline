@@ -1,0 +1,169 @@
+pipeline {
+    agent { label 'build' }
+
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+    }
+
+    environment {
+        IMAGE_NAME = 'devsandra26/springboot-app'
+        DOCKER_CREDENTIALS = 'dockerhub'
+        SONARQUBE_SERVER = 'mysonarqube'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Stage I: Build') {
+            steps {
+                dir('application') {
+                    echo 'Building Spring Boot application...'
+                    sh 'mvn clean verify'
+                }
+            }
+        }
+
+        stage('Stage II: Code Coverage') {
+            steps {
+                dir('application') {
+                    echo 'Generating JaCoCo coverage report...'
+                    sh 'mvn jacoco:report'
+                }
+            }
+        }
+
+        stage('Stage III: SCA') {
+            steps {
+                dir('application') {
+                    echo 'Running OWASP Dependency-Check...'
+                    sh 'mvn org.owasp:dependency-check-maven:check'
+                }
+            }
+        }
+
+        stage('Stage IV: SAST') {
+            steps {
+                dir('application') {
+                    withSonarQubeEnv("${SONARQUBE_SERVER}") {
+                        sh '''
+                            mvn sonar:sonar \
+                            -Dsonar.projectKey=springboot-app \
+                            -Dsonar.projectName=springboot-app \
+                            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+                            -Dsonar.dependencyCheck.jsonReportPath=target/dependency-check-report.json \
+                            -Dsonar.dependencyCheck.htmlReportPath=target/dependency-check-report.html
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Stage V: Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    script {
+                        def result = waitForQualityGate()
+                        if (result.status != 'OK') {
+                            error "Quality Gate failed: ${result.status}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Stage VI: Build Docker Image') {
+            steps {
+                script {
+                    env.IMAGE_TAG = env.BUILD_NUMBER
+
+                    dir('application') {
+                        docker.build(
+                            "${env.IMAGE_NAME}:${env.IMAGE_TAG}",
+                            '.'
+                        )
+                    }
+                }
+            }
+        }
+
+        stage('Stage VII: Trivy Image Scan') {
+            steps {
+                sh """
+                    trivy image \
+                    --scanners vuln \
+                    --exit-code 1 \
+                    --severity HIGH,CRITICAL \
+                    --format table \
+                    --output trivyresults.txt \
+                    ${IMAGE_NAME}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Stage VIII: Smoke Test') {
+            steps {
+                sh '''
+                    set -eu
+
+                    NAME="smokerun-${BUILD_NUMBER}"
+
+                    docker run -d \
+                        --name "$NAME" \
+                        -p 8080:8080 \
+                        "$IMAGE_NAME:$IMAGE_TAG"
+
+                    cleanup() {
+                        docker rm -f "$NAME" >/dev/null 2>&1 || true
+                    }
+
+                    trap cleanup EXIT
+
+                    sleep 15
+
+                    ./application/check.sh
+                '''
+            }
+        }
+
+        stage('Stage IX: Push Docker Image') {
+            steps {
+                script {
+                    docker.withRegistry('', DOCKER_CREDENTIALS) {
+                        def image = docker.image(
+                            "${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                        )
+
+                        image.push()
+                        image.push('latest')
+                    }
+                }
+            }
+        }
+
+        stage('Stage X: Trigger CD Pipeline') {
+            steps {
+                build job: 'springboot-cd-pipeline',
+                    wait: false,
+                    parameters: [
+                        string(
+                            name: 'IMAGETAG',
+                            value: "${env.IMAGE_TAG}"
+                        )
+                    ]
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            echo 'CI pipeline execution completed.'
+        }
+    }
+}
