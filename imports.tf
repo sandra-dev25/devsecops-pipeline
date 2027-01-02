@@ -1,14 +1,14 @@
 import {
   to = aws_instance.jenkins
-  id = "i-0143b3d3f83865e2f"
+  id = "i-0edbd2bae9bbc5ece"
 }
 
 import {
   to = aws_instance.build
-  id = "i-07248b2ed585d7c44"
+  id = "i-069d6228ea8029c3d"
 }
 
 import {
   to = aws_instance.sonar
-  id = "i-014a46e0844bebe40"
+  id = "i-0fd9fff3b90c3fa58"
 }
